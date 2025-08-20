@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>YouTube Summarizer</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+    <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700&display=swap" rel="stylesheet">
+
+</head>
+<body>
+    <header class="site-header">
+  <div class="logo-container">
+    <img src="/static/images/logo15-Photoroom.png" alt="Gistify Logo" class="logo-img">
+    <span class="logo-text">Gistify</span>
+  </div>
+    <nav class="nav-links">
+        <a href="#about">About</a>
+        <a href="#help" title="Paste the copied link in textbox and press Summarize button">Help</a>
+        <a href="#contact">Contact</a>
+    </nav>
+</header>
+
+    <h2>YouTube Video Summarizer</h2>
+
+    <!-- Summary Form -->
+    <form method="post" class="capsule-form">
+    <div class="capsule-box">
+        <input type="text" name="url" placeholder="Paste YouTube video URL or transcript..." required>
+        <button type="submit">Summarize</button>
+    </div>
+</form>
+
+
+    {% if summary %}
+        <div class="summary-box">
+    <div class="summary-header">🧠 Summary</div>
+    <div class="summary-content" id="summaryText">{{ summary }}</div>
+
+
+            <!-- Download PDF -->
+            <div>
+                <a href="/download-pdf">⬇️ Download as PDF</a>
+            </div>
+
+            <!-- Listen to Summary -->
+            <h5 class="summary-title">🎧 Listen to Summary</h5>
+            <div>
+                <button onclick="readSummary()" class="btn btn-outline-primary">🔊 Read Aloud</button>
+                <button onclick="pauseSummary()" class="btn btn-outline-warning">⏸️ Pause</button>
+                <button onclick="resumeSummary()" class="btn btn-outline-info">▶️ Resume</button>
+                <button onclick="stopSummary()" class="btn btn-outline-danger">⏹️ Stop</button>
+            </div>
+
+            <!-- Generate MCQs -->
+            <div>
+                <form action="/generate-mcq" method="get">
+                    <button type="submit">📝 Generate MCQs</button>
+                </form>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+    {% if mcqs %}
+    <div>
+        <div class="section-title">📝 Practice Questions</div>
+        <div class="card-body">
+            <form id="quizForm">
+                {% for q in mcqs %}
+{% set q_index = loop.index %}
+<div class="mcq-card">
+    <div class="mcq-question">Q{{ q_index }}: {{ q.question }}</div>
+    <p class="mcq-instruction">Instruction: Choose the best answer</p>
+    {% for option in q.options %}
+    <label class="mcq-option">
+        <input
+            type="radio"
+            name="q{{ q_index }}"
+            value="{{ option | e }}">
+        <span class="custom-radio"></span>
+        {{ option }}
+    </label>
+    {% endfor %}
+</div>
+{% endfor %}
+<div class="submit-container">
+    <button type="submit" class="submit-btn">Submit Quiz</button>
+</div>
+
+
+            </form>
+
+            <div id="quizResult" style="display:none;">
+    <div>
+        <h5 class="summary-title">✅ Your Score</h5>
+        <p class="summary-title" style="font-size: 1.2rem;"><span id="score"></span> / {{ mcqs | length }}</p>
+    </div>
+    <div id="answers"></div>
+    <div>
+    <a href="/download-mcq-pdf">📥 Download Raw MCQs as PDF</a>
+</div>
+
+</div>
+
+        </div>
+    </div>
+    {% endif %}
+</div>
+
+<!-- Chat Section -->
+<div>
+    <div class="summary-title">💬 Ask a Question</div>
+    
+
+        <div id="chatConversation" class="chat-box"></div>
+
+        <div class="mt-3" id="chatResponse" style="display: none;">
+            <strong>Answer:</strong> <span id="chatAnswer"></span>
+        </div>
+    
+        <form id="chatForm" class="chat-input-container">
+    <button type="button" onclick="clearChat()" class="clear-btn">🗑️</button>
+    <input type="text" id="userQuestion" placeholder="Ask a question from the summary..." required>
+    <button type="submit" class="send-btn">&#10148;</button>
+</form>
+    
+</div>
+<script>
+function clearChat() {
+    fetch("/clear-chat", { method: "POST" })
+        .then(() => {
+            document.getElementById("chatConversation").innerHTML = "";
+            document.getElementById("chatResponse").style.display = "none";
+        });
+}
+</script>
+
+
+
+<!-- JS: Voice Control -->
+<script>
+    let utterance;
+
+    function readSummary() {
+        const text = document.getElementById("summaryText").textContent;
+        utterance = new SpeechSynthesisUtterance(text);
+        utterance.rate = 1;
+        utterance.pitch = 1;
+        speechSynthesis.cancel();
+        speechSynthesis.speak(utterance);
+    }
+
+    function pauseSummary() {
+        if (speechSynthesis.speaking && !speechSynthesis.paused) {
+            speechSynthesis.pause();
+        }
+    }
+
+    function resumeSummary() {
+        if (speechSynthesis.paused) {
+            speechSynthesis.resume();
+        }
+    }
+
+    function stopSummary() {
+        if (speechSynthesis.speaking) {
+            speechSynthesis.cancel();
+        }
+    }
+</script>
+
+<!-- JS: Quiz Logic -->
+{% if mcqs and mcqs is iterable %}
+<script>
+    const correctAnswers = {{ mcqs | tojson | safe }};
+
+    document.getElementById("quizForm").addEventListener("submit", function(e) {
+        e.preventDefault();
+        let score = 0;
+        let resultHTML = "";
+
+        correctAnswers.forEach((q, index) => {
+            const name = "q" + (index + 1);
+            const selected = document.querySelector(`input[name="${name}"]:checked`);
+            const userAnswer = selected ? selected.value : "Not Answered";
+            const correct = q.answer;
+
+            if (userAnswer === correct) score++;
+
+            resultHTML += `<p><strong>Q${index + 1}:</strong> ${q.question}<br>
+                <span style="color:${userAnswer === correct ? 'green' : 'red'}">
+                Your Answer: ${userAnswer}<br>Correct Answer: ${correct}</span></p>`;
+        });
+
+        document.getElementById("score").innerText = score;
+        document.getElementById("answers").innerHTML = resultHTML;
+        document.getElementById("quizResult").style.display = "block";
+
+        // Disable all options
+        document.querySelectorAll("#quizForm input").forEach(el => el.disabled = true);
+    });
+</script>
+{% endif %}
+
+<script>
+function appendMessage(sender, message) {
+    const chatBox = document.getElementById("chatConversation");
+    const msgWrapper = document.createElement("div");
+    msgWrapper.classList.add("chat-message", sender);
+
+    const bubble = document.createElement("div");
+    bubble.classList.add("chat-bubble");
+    bubble.innerText = message;
+
+    msgWrapper.appendChild(bubble);
+    chatBox.appendChild(msgWrapper);
+    chatBox.scrollTop = chatBox.scrollHeight;
+}
+
+document.getElementById("chatForm").addEventListener("submit", function(e) {
+    e.preventDefault();
+    const input = document.getElementById("userQuestion");
+    const question = input.value.trim();
+    if (!question) return;
+
+    appendMessage("user", question);
+    input.value = "";
+
+    fetch("/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ question: question })
+    })
+    .then(res => res.json())
+    .then(data => {
+        appendMessage("bot", data.answer || "Sorry, I couldn't understand.");
+    })
+    .catch(() => {
+        appendMessage("bot", "❌ Error fetching response.");
+    });
+});
+</script>
+
+<footer class="site-footer">
+    <p>&copy; 2025 YouTube Summarizer</p>
+</footer>
+
+</body>
+</html>
